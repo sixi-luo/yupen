@@ -121,10 +121,11 @@ function upsert(hist, secid, date, share) {
 
 /** 单只补取（部分标的在批量接口里 f84 返回 "-"） */
 async function getShareOne(secid) {
-  const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${secid}&fields=f84`;
+  const url = `https://push2.eastmoney.com/api/qt/stock/get?fltt=2&invt=2&secid=${secid}&fields=f84,f85`;
   try {
     const j = await getJson(url);
-    const v = j && j.data && Number(j.data.f84);
+    const d = (j && j.data) || {};
+    const v = Number(d.f84) || Number(d.f85);
     return (isFinite(v) && v > 0) ? v : null;
   } catch (e) { return null; }
 }
