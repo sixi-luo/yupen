@@ -14,3 +14,15 @@ for (const s of secids) {
   } catch (e) { console.log(s, 'ERR', e.message); }
   await sleep(300);
 }
+
+// 对比批量接口 ulist 与单只接口 stock/get 的 f84
+const ulistUrl = `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&secids=${secids.join(',')}&fields=f12,f13,f14,f84`;
+const r2 = await fetch(ulistUrl, { headers: { 'User-Agent': UA, Referer: 'https://quote.eastmoney.com/', Accept: 'application/json' } });
+const j2 = await r2.json();
+const diff = (j2.data && j2.data.diff) || [];
+console.log('--- ulist 批量返回 ---');
+for (const k of Object.keys(diff)) {
+  const d = diff[k];
+  console.log('code=', d.f12, 'name=', d.f14, 'f84=', d.f84);
+}
+
