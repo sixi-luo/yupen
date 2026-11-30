@@ -68,22 +68,28 @@ async function getShares(symbols) {
   const shares = {};
   const votes = {};
   const queue = symbols.slice();
-  const workers = Array.from({ length: 4 }, async () => {
+  const workers = Array.from({ length: 3 }, async () => {
     while (queue.length) {
       const sym = queue.shift();
-      try {
-        const url = `https://push2.eastmoney.com/api/qt/stock/get?fltt=2&invt=2&secid=${sym.secid}&fields=f84,f85,f86`;
-        const j = await getJson(url);
-        const d = (j && j.data) || {};
-        const v = Number(d.f84) || Number(d.f85);
-        if (isFinite(v) && v > 0) shares[sym.secid] = v;
-        // f86 为行情时间（秒），+8 小时得到北京时间日期
-        if (d.f86) {
-          const day = new Date((Number(d.f86) + 8 * 3600) * 1000).toISOString().slice(0, 10);
-          votes[day] = (votes[day] || 0) + 1;
+      let j = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const url = `https://push2.eastmoney.com/api/qt/stock/get?fltt=2&invt=2&secid=${sym.secid}&fields=f84,f85,f86`;
+          j = await getJson(url);
+          break;
+        } catch (e) {
+          await new Promise(r => setTimeout(r, 500 * (attempt + 1)));
         }
-      } catch (e) { /* 单只失败不影响整体 */ }
-      await new Promise(r => setTimeout(r, 120));
+      }
+      const d = (j && j.data) || {};
+      const v = Number(d.f84) || Number(d.f85);
+      if (isFinite(v) && v > 0) shares[sym.secid] = v;
+      // f86 为行情时间（秒），+8 小时得到北京时间日期
+      if (d.f86) {
+        const day = new Date((Number(d.f86) + 8 * 3600) * 1000).toISOString().slice(0, 10);
+        votes[day] = (votes[day] || 0) + 1;
+      }
+      await new Promise(r => setTimeout(r, 150));
     }
   });
   await Promise.all(workers);
