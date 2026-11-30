@@ -17,6 +17,8 @@ window.YP_CONFIG = {
   cacheTTL: 6 * 3600 * 1000, // 本地缓存有效期：6 小时
 
   api: 'https://push2his.eastmoney.com/api/qt/stock/kline/get',
+  // 备用日线源：腾讯财经（支持浏览器跨域 ACAO:*，对网络限制更少）
+  tencentApi: 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get',
   fields1: 'f1,f2,f3,f4,f5,f6',
   fields2: 'f51,f52,f53,f54,f55,f56,f57', // 日期,开,收,高,低,量,额
   klt: 101, // 日线

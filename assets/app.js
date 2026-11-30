@@ -102,7 +102,7 @@
   }
 
   /* ---------------- 数据层 ---------------- */
-  const CACHE_KEY = 'yp_cache_v3'; // v3: 增加成交额字段 amt
+  const CACHE_KEY = 'yp_cache_v4'; // v4: 日线改走腾讯源，成交额可能缺省
   const FUND_KEY = 'yp_fund_v1';   // 资金 / 份额快照缓存
   const SHARE_HIST_KEY = 'yp_share_hist_v1'; // 份额历史（跨天累计，用于计算每日变动）
   const FLOW_KEY = 'yp_flow_v1';   // 主力资金流日线历史（按需拉取，仅当前选中标的）
@@ -171,9 +171,47 @@
     }).filter(b => b.c > 0), name: (data.data && data.data.name) || sym.name };
   }
 
-  /** 统一入口：fetch 优先，jsonp 兜底，自带指数退避重试 */
+  /* ---------- 腾讯日线源（默认）：跨域稳定，东财不可达时也能出数 ---------- */
+  const TENCENT_INDEX_MAP = {
+    '100.NDX': 'usIXIC',    // 纳斯达克综合
+    '100.NDX100': 'usNDX',  // 纳斯达克100
+    '100.SPX': 'usINX'      // 标普500
+  };
+
+  function toTencentCode(secid) {
+    const p = String(secid).split('.');
+    if (p[0] === '1') return 'sh' + p[1];
+    if (p[0] === '0') return 'sz' + p[1];
+    return TENCENT_INDEX_MAP[secid] || null; // 日经/韩国等暂不支持，回退东财
+  }
+
+  async function fetchTencentBars(sym, lmt, timeoutMs = 10000) {
+    const code = toTencentCode(sym.secid);
+    if (!code) throw new Error('腾讯源不支持该标的');
+    const url = `${CFG.tencentApi}?param=${code},day,,,${lmt},qfq&_=${Date.now()}`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      const d = j && j.data && j.data[code];
+      const arr = d && (d.qfqday || d.day);
+      if (!arr || !arr.length) throw new Error('腾讯源无数据');
+      const bars = arr.map(a => ({
+        d: a[0], o: +a[1], c: +a[2], h: +a[3], l: +a[4],
+        v: +a[5] || 0, amt: 0 // 腾讯不返回成交额，后续按 v*100*c 估算
+      })).filter(b => b.c > 0);
+      if (!bars.length) throw new Error('腾讯源数据为空');
+      return { bars, name: sym.name };
+    } finally { clearTimeout(timer); }
+  }
+
+  /** 统一入口：腾讯源优先（跨域稳定），东财 fetch/jsonp 兜底，自带指数退避重试 */
   async function fetchBars(sym, lmt) {
     let lastErr = null;
+    try { return await fetchTencentBars(sym, lmt); }
+    catch (e) { lastErr = e; }
     for (let attempt = 0; attempt < 2; attempt++) {
       try { return await fetchBarsOnly(sym, lmt); }
       catch (e) { lastErr = e; }
