@@ -119,14 +119,36 @@ function upsert(hist, secid, date, share) {
   hist.symbols[secid] = arr.slice(-MAX_POINTS);
 }
 
+/** 单只补取（部分标的在批量接口里 f84 返回 "-"） */
+async function getShareOne(secid) {
+  const url = `https://push2.eastmoney.com/api/qt/stock/get?secid=${secid}&fields=f84`;
+  try {
+    const j = await getJson(url);
+    const v = j && j.data && Number(j.data.f84);
+    return (isFinite(v) && v > 0) ? v : null;
+  } catch (e) { return null; }
+}
+
 async function main() {
   const symbols = loadSymbols();
   console.log(`标的数：${symbols.length}`);
 
   // 份额与交易日尽量由同一批接口得出，降低对 K 线接口（海外 IP 可能 102）的依赖
   const { shares, date: dateFromQuote } = await getShares(symbols);
+  console.log(`批量接口获取份额：${Object.keys(shares).length} / ${symbols.length}`);
+
+  // 对未返回份额的标的逐个补取
+  const missing = symbols.filter(s => !shares[s.secid]);
+  if (missing.length) {
+    console.log(`补取 ${missing.length} 个标的…`);
+    for (const s of missing) {
+      const v = await getShareOne(s.secid);
+      if (v) shares[s.secid] = v;
+      await new Promise(r => setTimeout(r, 120));
+    }
+  }
   const keys = Object.keys(shares);
-  console.log(`成功获取份额：${keys.length} / ${symbols.length}`);
+  console.log(`最终获取份额：${keys.length} / ${symbols.length}`);
   if (!keys.length) throw new Error('未获取到任何份额数据，放弃写入');
 
   let date = dateFromQuote;
