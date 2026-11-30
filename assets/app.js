@@ -189,7 +189,9 @@
   /* ---------- 资金 / 份额批量快照 ---------- */
   const numOrNull = (v) => (typeof v === 'number' && isFinite(v)) ? v : null;
 
-  /** 解析 ulist.np 批量结果：{ '1.510300': { share, mainNet, mainPct } } */
+  /** 解析 ulist.np 批量结果：{ '1.510300': { mainNet, mainPct } }
+   *  注意：ulist 的 f84 并非份额（实测与 stock/get 相差数千倍甚至为负），
+   *  份额一律取自 share-history.json / 本地历史 */
   function parseFundBatch(data) {
     const d = data && data.data;
     if (!d || !d.diff) return {};
@@ -200,13 +202,11 @@
       if (!it) return;
       const mk = it.f13, code = it.f12;
       if (mk == null || code == null) return;
-      const share = numOrNull(it.f84);
       const mainNet = numOrNull(it.f62);
       const mainPct = numOrNull(it.f184);
-      if (share == null && mainNet == null) return;
+      if (mainNet == null) return;
       map[`${mk}.${code}`] = {
-        share: (share != null && share > 0) ? share : null,
-        mainNet: mainNet != null ? mainNet : null,
+        mainNet,
         mainPct: mainPct != null ? mainPct : null
       };
     });
@@ -270,20 +270,16 @@
   }
 
   /**
-   * 依据本地份额历史计算「较上一记录」的份额变动。
-   * 若此前没有更早日期的记录，则返回 null（页面显示 "-"）。
+   * 从份额历史中取最新份额与「较上一记录」的变动。
+   * 份额一律来自 share-history.json / 本地历史，不使用行情接口的实时份额字段。
+   * 无历史记录时返回 null（页面显示 "-"）。
    */
-  function applyShareChange(secid, curDate, share, hist) {
-    if (share == null || !curDate) return null;
+  function applyShareChange(secid, hist) {
     const arr = hist[secid] || [];
-    let prev = null;
-    for (let i = arr.length - 1; i >= 0; i--) {
-      if (arr[i].d < curDate) { prev = arr[i].s; break; }
-    }
-    const idx = arr.findIndex(x => x.d === curDate);
-    if (idx >= 0) arr[idx].s = share; else arr.push({ d: curDate, s: share });
-    hist[secid] = arr.slice(-160);
-    return prev == null ? null : share - prev;
+    if (!arr.length) return { share: null, chg: null };
+    const last = arr[arr.length - 1];
+    const prev = arr.length > 1 ? arr[arr.length - 2].s : null;
+    return { share: last.s, chg: prev == null ? null : last.s - prev };
   }
 
   /* ---------- 主力资金流历史（仅当前选中标的按需拉取） ---------- */
@@ -464,15 +460,18 @@
       saveFundCache(fundMap);
     }
 
-    // 份额变动 = 最新份额 − 上一记录日份额（优先合并 Actions 每日采集的历史）
+    // 份额与份额变动均取自份额历史（Actions 每日采集 + 本地记录），不使用行情接口的实时份额
     const shareHist = loadShareHist();
     const remoteHist = await loadRemoteShareHistory();
     if (remoteHist) mergeShareHistory(shareHist, remoteHist);
     CFG.symbols.forEach(sym => {
-      const bm = barsMap[sym.secid], f = fundMap[sym.secid];
-      if (!bm || !f) return;
-      const curDate = bm.bars[bm.bars.length - 1].d;
-      f.shareChg = applyShareChange(sym.secid, curDate, f.share, shareHist);
+      const bm = barsMap[sym.secid];
+      if (!bm) return;
+      const f = fundMap[sym.secid] || {};
+      const r = applyShareChange(sym.secid, shareHist);
+      f.share = r.share;
+      f.shareChg = r.chg;
+      fundMap[sym.secid] = f;
     });
     saveShareHist(shareHist);
 

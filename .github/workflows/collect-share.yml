@@ -3,7 +3,7 @@ name: Collect ETF share history
 on:
   schedule:
     # UTC 08:30 = 北京时间 16:30，周一至周五（A 股收盘、数据更新后）
-    - cron: '30 8 * * 1-5'
+    - cron: '30 9 * * 1-5'
   workflow_dispatch:
 
 permissions:

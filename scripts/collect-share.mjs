@@ -63,40 +63,30 @@ async function getTradeDate() {
   return k[k.length - 1].split(',')[0];
 }
 
-/** 分批拉取份额快照，返回 { shares: { '1.510300': 份额 }, date: 最新交易日 } */
+/** 逐只拉取份额快照（ulist 批量接口的 f84 并非份额，必须用 stock/get），返回 { shares, date } */
 async function getShares(symbols) {
   const shares = {};
   const votes = {};
-  for (let i = 0; i < symbols.length; i += BATCH) {
-    const secids = symbols.slice(i, i + BATCH).map(s => s.secid).join(',');
-    const url = `${FUND_API}?fltt=2&invt=2&secids=${secids}&fields=f12,f13,f84,f124`;
-    let j;
-    try {
-      j = await getJson(url);
-    } catch (e) {
-      console.error(`[warn] 第 ${i / BATCH + 1} 批失败：${e.message}`);
-      continue;
+  const queue = symbols.slice();
+  const workers = Array.from({ length: 4 }, async () => {
+    while (queue.length) {
+      const sym = queue.shift();
+      try {
+        const url = `https://push2.eastmoney.com/api/qt/stock/get?fltt=2&invt=2&secid=${sym.secid}&fields=f84,f85,f86`;
+        const j = await getJson(url);
+        const d = (j && j.data) || {};
+        const v = Number(d.f84) || Number(d.f85);
+        if (isFinite(v) && v > 0) shares[sym.secid] = v;
+        // f86 为行情时间（秒），+8 小时得到北京时间日期
+        if (d.f86) {
+          const day = new Date((Number(d.f86) + 8 * 3600) * 1000).toISOString().slice(0, 10);
+          votes[day] = (votes[day] || 0) + 1;
+        }
+      } catch (e) { /* 单只失败不影响整体 */ }
+      await new Promise(r => setTimeout(r, 120));
     }
-    let diff = j && j.data && j.data.diff;
-    if (!diff) {
-      console.error(`[warn] 第 ${i / BATCH + 1} 批无数据：` + JSON.stringify(j).slice(0, 200));
-      continue;
-    }
-    if (!Array.isArray(diff)) diff = Object.keys(diff).map(k => diff[k]);
-    diff.forEach(it => {
-      if (!it) return;
-      const mk = it.f13, code = it.f12, share = Number(it.f84);
-      if (mk != null && code != null && isFinite(share) && share > 0) {
-        shares[`${mk}.${code}`] = share;
-      }
-      // f124 为行情更新时间（秒），用于投票确定最新交易日
-      if (it.f124) {
-        const d = new Date((Number(it.f124) + 8 * 3600) * 1000).toISOString().slice(0, 10);
-        votes[d] = (votes[d] || 0) + 1;
-      }
-    });
-    await new Promise(r => setTimeout(r, 300)); // 轻微节流
-  }
+  });
+  await Promise.all(workers);
   let date = null, best = 0;
   Object.keys(votes).forEach(d => { if (votes[d] > best) { best = votes[d]; date = d; } });
   return { shares, date };
@@ -119,37 +109,16 @@ function upsert(hist, secid, date, share) {
   hist.symbols[secid] = arr.slice(-MAX_POINTS);
 }
 
-/** 单只补取（部分标的在批量接口里 f84 返回 "-"） */
-async function getShareOne(secid) {
-  const url = `https://push2.eastmoney.com/api/qt/stock/get?fltt=2&invt=2&secid=${secid}&fields=f84,f85`;
-  try {
-    const j = await getJson(url);
-    const d = (j && j.data) || {};
-    const v = Number(d.f84) || Number(d.f85);
-    return (isFinite(v) && v > 0) ? v : null;
-  } catch (e) { return null; }
-}
+/** 单只补取（已废弃：ulist 的 f84 非份额，改为 getShares 内统一用 stock/get） */
 
 async function main() {
   const symbols = loadSymbols();
   console.log(`标的数：${symbols.length}`);
 
-  // 份额与交易日尽量由同一批接口得出，降低对 K 线接口（海外 IP 可能 102）的依赖
+  // 份额与交易日均来自 stock/get 快照
   const { shares, date: dateFromQuote } = await getShares(symbols);
-  console.log(`批量接口获取份额：${Object.keys(shares).length} / ${symbols.length}`);
-
-  // 对未返回份额的标的逐个补取
-  const missing = symbols.filter(s => !shares[s.secid]);
-  if (missing.length) {
-    console.log(`补取 ${missing.length} 个标的…`);
-    for (const s of missing) {
-      const v = await getShareOne(s.secid);
-      if (v) shares[s.secid] = v;
-      await new Promise(r => setTimeout(r, 120));
-    }
-  }
   const keys = Object.keys(shares);
-  console.log(`最终获取份额：${keys.length} / ${symbols.length}`);
+  console.log(`获取份额：${keys.length} / ${symbols.length}`);
   if (!keys.length) throw new Error('未获取到任何份额数据，放弃写入');
 
   let date = dateFromQuote;
