@@ -1,0 +1,39 @@
+name: Collect ETF share history
+
+on:
+  schedule:
+    # UTC 08:30 = 北京时间 16:30，周一至周五（A 股收盘、数据更新后）
+    - cron: '30 8 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect-share
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 采集份额快照
+        run: node scripts/collect-share.mjs
+
+      - name: 提交变更
+        run: |
+          if [ -z "$(git status --porcelain data/share-history.json)" ]; then
+            echo "无更新，跳过提交"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/share-history.json
+          git commit -m "chore: 更新 ETF 份额快照 $(date -u +%Y-%m-%d)"
+          git push
