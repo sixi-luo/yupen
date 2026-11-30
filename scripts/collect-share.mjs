@@ -143,7 +143,8 @@ async function main() {
   console.log(`最新交易日：${date}`);
 
   const hist = readHistory();
-  const allDone = symbols.every(s => {
+  // 分片模式下不跳过：各分片独立产出文件，同日重复采集会覆盖旧值
+  const allDone = shards === 1 && symbols.every(s => {
     const arr = hist.symbols[s.secid];
     return arr && arr.length && arr[arr.length - 1].d === date;
   });

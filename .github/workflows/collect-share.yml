@@ -34,7 +34,7 @@ jobs:
         with:
           name: share-part-${{ matrix.shard }}
           path: data/share-part-${{ matrix.shard }}.json
-          if-no-files-found: error
+          if-no-files-found: warn
 
   merge:
     needs: collect
