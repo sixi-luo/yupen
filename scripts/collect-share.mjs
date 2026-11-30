@@ -63,12 +63,13 @@ async function getTradeDate() {
   return k[k.length - 1].split(',')[0];
 }
 
-/** 分批拉取份额快照，返回 { '1.510300': 份额份数 } */
+/** 分批拉取份额快照，返回 { shares: { '1.510300': 份额 }, date: 最新交易日 } */
 async function getShares(symbols) {
-  const map = {};
+  const shares = {};
+  const votes = {};
   for (let i = 0; i < symbols.length; i += BATCH) {
     const secids = symbols.slice(i, i + BATCH).map(s => s.secid).join(',');
-    const url = `${FUND_API}?fltt=2&invt=2&secids=${secids}&fields=f12,f13,f84`;
+    const url = `${FUND_API}?fltt=2&invt=2&secids=${secids}&fields=f12,f13,f84,f124`;
     let j;
     try {
       j = await getJson(url);
@@ -77,17 +78,28 @@ async function getShares(symbols) {
       continue;
     }
     let diff = j && j.data && j.data.diff;
-    if (!diff) continue;
+    if (!diff) {
+      console.error(`[warn] 第 ${i / BATCH + 1} 批无数据：` + JSON.stringify(j).slice(0, 200));
+      continue;
+    }
     if (!Array.isArray(diff)) diff = Object.keys(diff).map(k => diff[k]);
     diff.forEach(it => {
       if (!it) return;
       const mk = it.f13, code = it.f12, share = Number(it.f84);
-      if (mk == null || code == null || !isFinite(share) || share <= 0) return;
-      map[`${mk}.${code}`] = share;
+      if (mk != null && code != null && isFinite(share) && share > 0) {
+        shares[`${mk}.${code}`] = share;
+      }
+      // f124 为行情更新时间（秒），用于投票确定最新交易日
+      if (it.f124) {
+        const d = new Date((Number(it.f124) + 8 * 3600) * 1000).toISOString().slice(0, 10);
+        votes[d] = (votes[d] || 0) + 1;
+      }
     });
     await new Promise(r => setTimeout(r, 300)); // 轻微节流
   }
-  return map;
+  let date = null, best = 0;
+  Object.keys(votes).forEach(d => { if (votes[d] > best) { best = votes[d]; date = d; } });
+  return { shares, date };
 }
 
 function readHistory() {
@@ -111,7 +123,17 @@ async function main() {
   const symbols = loadSymbols();
   console.log(`标的数：${symbols.length}`);
 
-  const date = await getTradeDate();
+  // 份额与交易日尽量由同一批接口得出，降低对 K 线接口（海外 IP 可能 102）的依赖
+  const { shares, date: dateFromQuote } = await getShares(symbols);
+  const keys = Object.keys(shares);
+  console.log(`成功获取份额：${keys.length} / ${symbols.length}`);
+  if (!keys.length) throw new Error('未获取到任何份额数据，放弃写入');
+
+  let date = dateFromQuote;
+  if (!date) {
+    try { date = await getTradeDate(); } catch (e) { console.error('[warn] ' + e.message); }
+  }
+  if (!date) throw new Error('无法确定最新交易日');
   console.log(`最新交易日：${date}`);
 
   const hist = readHistory();
@@ -123,11 +145,6 @@ async function main() {
     console.log('该交易日份额已采集，跳过（节假日或已运行过）');
     return;
   }
-
-  const shares = await getShares(symbols);
-  const keys = Object.keys(shares);
-  console.log(`成功获取份额：${keys.length} / ${symbols.length}`);
-  if (!keys.length) throw new Error('未获取到任何份额数据，放弃写入');
 
   keys.forEach(k => upsert(hist, k, date, shares[k]));
   hist.updated = date;
