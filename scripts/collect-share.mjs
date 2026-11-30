@@ -68,7 +68,7 @@ async function getShares(symbols) {
   const shares = {};
   const votes = {};
   const queue = symbols.slice();
-  const workers = Array.from({ length: 3 }, async () => {
+  const workers = Array.from({ length: 2 }, async () => {
     while (queue.length) {
       const sym = queue.shift();
       let j = null;
@@ -89,7 +89,7 @@ async function getShares(symbols) {
         const day = new Date((Number(d.f86) + 8 * 3600) * 1000).toISOString().slice(0, 10);
         votes[day] = (votes[day] || 0) + 1;
       }
-      await new Promise(r => setTimeout(r, 150));
+      await new Promise(r => setTimeout(r, 300));
     }
   });
   await Promise.all(workers);
