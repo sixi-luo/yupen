@@ -297,6 +297,26 @@
     } catch (e) { return null; }
   }
 
+  /** 读取仓库内预置的日线数据（Actions 每日采集），与页面同源，作为行情接口的兜底 */
+  async function loadRemoteBars() {
+    try {
+      const res = await fetch('data/bars.json?_=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return null;
+      const j = await res.json();
+      if (!j || !j.symbols) return null;
+      const out = {};
+      Object.keys(j.symbols).forEach(k => {
+        const v = j.symbols[k];
+        if (!v || !v.b) return;
+        out[k] = {
+          name: v.n,
+          bars: v.b.map(a => ({ d: a[0], o: +a[1], c: +a[2], h: +a[3], l: +a[4], v: +a[5] || 0, amt: 0 }))
+        };
+      });
+      return out;
+    } catch (e) { return null; }
+  }
+
   /** 远端数据优先（同一天以远端为准），本地独有日期保留 */
   function mergeShareHistory(local, remote) {
     Object.keys(remote).forEach(k => {
@@ -471,15 +491,35 @@
       }
     });
 
-    if (missList.length) {
-      // fetch 并发 6 个，降低触发东财限流（ERR_EMPTY_RESPONSE）的概率
-      await runPool(missList, 6, async (sym) => {
+    // 静态日线兜底：仓库内由 Actions 每日采集，与页面同源，不受行情接口跨域/IP 限制
+    const remoteBars = await loadRemoteBars();
+    const fillRemote = (sym) => {
+      const r = remoteBars && remoteBars[sym.secid];
+      if (r && r.bars && r.bars.length) {
+        barsMap[sym.secid] = { bars: r.bars, name: r.name || sym.name };
+        return true;
+      }
+      return false;
+    };
+
+    let realtimeList = missList;
+    if (!force) {
+      // 首屏优先使用预置日线，保证任何网络环境下都能出数
+      realtimeList = [];
+      missList.forEach(sym => { if (!fillRemote(sym)) realtimeList.push(sym); });
+    }
+
+    if (realtimeList.length) {
+      // 并发 6 个，降低触发行情接口限流的概率；失败的标的回退到预置日线
+      await runPool(realtimeList, 6, async (sym) => {
         try {
           const { bars, name } = await fetchBars(sym, CFG.bars);
           barsMap[sym.secid] = { bars, name };
         } catch (e) {
-          failed.push(sym.name);
-          console.warn('[鱼盆] 抓取失败', sym.name, e.message);
+          if (!fillRemote(sym)) {
+            failed.push(sym.name);
+            console.warn('[鱼盆] 抓取失败', sym.name, e.message);
+          }
         }
       });
     }
