@@ -119,7 +119,12 @@ function upsert(hist, secid, date, share) {
 
 function parseShard() {
   const args = process.argv.slice(2);
-  const num = (k, d) => { const i = args.indexOf(k); return i >= 0 ? Number(args[i + 1]) : d; };
+  const num = (k, d) => {
+    const eq = args.find(a => a.startsWith(k + '='));
+    if (eq) return Number(eq.split('=')[1]);
+    const i = args.indexOf(k);
+    return i >= 0 ? Number(args[i + 1]) : d;
+  };
   return { shard: num('--shard', 0), shards: num('--shards', 1) };
 }
 
