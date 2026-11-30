@@ -2,8 +2,8 @@ name: Collect ETF share history
 
 on:
   schedule:
-    # UTC 08:30 = 北京时间 16:30，周一至周五（A 股收盘、数据更新后）
-    - cron: '30 9 * * 1-5'
+    # UTC 13:30 = 北京时间 21:30，周一至周五（收盘后份额数据已披露）
+    - cron: '30 13 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -16,15 +16,45 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: 采集份额快照
-        run: node scripts/collect-share.mjs
+      - name: 采集分片 ${{ matrix.shard }}
+        run: node scripts/collect-share.mjs --shard=${{ matrix.shard }} --shards=4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: share-part-${{ matrix.shard }}
+          path: data/share-part-${{ matrix.shard }}.json
+          if-no-files-found: error
+
+  merge:
+    needs: collect
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: data
+          pattern: share-part-*
+          merge-multiple: true
+
+      - name: 合并分片
+        run: node scripts/merge-share.mjs
 
       - name: 提交变更
         run: |

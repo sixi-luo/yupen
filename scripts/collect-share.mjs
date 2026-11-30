@@ -117,9 +117,17 @@ function upsert(hist, secid, date, share) {
 
 /** 单只补取（已废弃：ulist 的 f84 非份额，改为 getShares 内统一用 stock/get） */
 
+function parseShard() {
+  const args = process.argv.slice(2);
+  const num = (k, d) => { const i = args.indexOf(k); return i >= 0 ? Number(args[i + 1]) : d; };
+  return { shard: num('--shard', 0), shards: num('--shards', 1) };
+}
+
 async function main() {
-  const symbols = loadSymbols();
-  console.log(`标的数：${symbols.length}`);
+  const { shard, shards } = parseShard();
+  let symbols = loadSymbols();
+  if (shards > 1) symbols = symbols.filter((_, i) => i % shards === shard);
+  console.log(`标的数：${symbols.length}（分片 ${shard + 1}/${shards}）`);
 
   // 份额与交易日均来自 stock/get 快照
   const { shares, date: dateFromQuote } = await getShares(symbols);
@@ -141,6 +149,14 @@ async function main() {
   });
   if (allDone) {
     console.log('该交易日份额已采集，跳过（节假日或已运行过）');
+    return;
+  }
+
+  if (shards > 1) {
+    const part = path.join(ROOT, 'data', `share-part-${shard}.json`);
+    fs.mkdirSync(path.dirname(part), { recursive: true });
+    fs.writeFileSync(part, JSON.stringify({ date, shares }) + '\n', 'utf8');
+    console.log(`已写入分片 ${part}（${keys.length} 只）`);
     return;
   }
 
