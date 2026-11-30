@@ -37,7 +37,12 @@ async function getJson(url, timeoutMs = 20000) {
   try {
     const res = await fetch(url, {
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; yupen-share-collector)' }
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+          + '(KHTML, like Gecko) Chrome/122.0 Safari/537.36',
+        'Referer': 'https://quote.eastmoney.com/',
+        'Accept': '*/*'
+      }
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return await res.json();
@@ -52,7 +57,9 @@ async function getTradeDate() {
     + '&fields2=f51,f52,f53,f54,f55,f56,f57&klt=101&fqt=1&lmt=3';
   const j = await getJson(url);
   const k = j && j.data && j.data.klines;
-  if (!k || !k.length) throw new Error('无法获取最新交易日');
+  if (!k || !k.length) {
+    throw new Error('无法获取最新交易日，接口返回：' + JSON.stringify(j).slice(0, 300));
+  }
   return k[k.length - 1].split(',')[0];
 }
 
