@@ -33,6 +33,9 @@ jobs:
       - name: 采集日线分片 ${{ matrix.shard }}
         run: node scripts/collect-bars.mjs --shard=${{ matrix.shard }} --shards=4
 
+      - name: 采集资金分片 ${{ matrix.shard }}
+        run: node scripts/collect-flow.mjs --shard=${{ matrix.shard }} --shards=4
+
       - uses: actions/upload-artifact@v4
         with:
           name: share-part-${{ matrix.shard }}
@@ -43,6 +46,12 @@ jobs:
         with:
           name: bars-part-${{ matrix.shard }}
           path: data/bars-part-${{ matrix.shard }}.json
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flow-part-${{ matrix.shard }}
+          path: data/flow-part-${{ matrix.shard }}.json
           if-no-files-found: warn
 
   merge:
@@ -65,15 +74,16 @@ jobs:
         run: |
           node scripts/merge-share.mjs
           node scripts/merge-bars.mjs
+          node scripts/merge-flow.mjs
 
       - name: 提交变更
         run: |
-          if [ -z "$(git status --porcelain data/share-history.json data/bars.json)" ]; then
+          if [ -z "$(git status --porcelain data/share-history.json data/bars.json data/fund-flow.json)" ]; then
             echo "无更新，跳过提交"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/share-history.json data/bars.json
-          git commit -m "chore: 更新 ETF 份额与日线快照 $(date -u +%Y-%m-%d)"
+          git add data/share-history.json data/bars.json data/fund-flow.json
+          git commit -m "chore: 更新 ETF 份额/日线/资金快照 $(date -u +%Y-%m-%d)"
           git push

@@ -319,6 +319,16 @@
     } catch (e) { return null; }
   }
 
+  /** 读取仓库内预置的主力资金历史（Actions 每日采集），同源加载 */
+  async function loadRemoteFlow() {
+    try {
+      const res = await fetch('data/fund-flow.json?_=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return null;
+      const j = await res.json();
+      return (j && j.symbols && typeof j.symbols === 'object') ? j.symbols : null;
+    } catch (e) { return null; }
+  }
+
   /** 远端数据优先（同一天以远端为准），本地独有日期保留 */
   function mergeShareHistory(local, remote) {
     Object.keys(remote).forEach(k => {
@@ -564,6 +574,16 @@
     const order = {};
     CFG.symbols.forEach((s, i) => order[s.secid] = i);
     results.sort((a, b) => order[a.secid] - order[b.secid]);
+
+    // 主力资金历史：优先使用仓库内 Actions 预取的数据，供行缩略图与详情共用
+    const remoteFlow = await loadRemoteFlow();
+    if (remoteFlow) {
+      results.forEach(r => {
+        const f = remoteFlow[r.secid];
+        if (f && f.length) r.flow = f;
+      });
+    }
+
     S.rows = assignDevRanks(results);
     S.dateDevIndex = buildDateDevIndex(results);
 
@@ -758,29 +778,18 @@
   /* ---------------- 行内近一月缩略图 ---------------- */
   const ROW_SPARK_DAYS = 22;
 
-  /** 组装单行 9 个指标近一月序列（主力资金用成交额替代，避免逐行额外请求） */
+  /** 组装单行 3 个指标近一月序列：收盘、量比、主力净流入 */
   function rowSparkItems(r) {
     const n = r.bars.length;
     const from = Math.max(0, n - ROW_SPARK_DAYS);
     const idxs = [];
     for (let i = from; i < n; i++) idxs.push(i);
     const dates = idxs.map(i => r.bars[i].d);
-    const shareVals = shareSeries(r.secid, dates);
-    const maN = S.params.ma, ma2N = S.params.ma2;
-    const amtVals = idxs.map(i => {
-      const b = r.bars[i];
-      return b.amt > 0 ? b.amt : b.v * 100 * b.c;
-    });
+    const flowVals = flowSeries(r, dates) || dates.map(() => null);
     return [
       { k: '收盘', v: idxs.map(i => r.bars[i].c), c: BRAND },
-      { k: '涨跌', v: idxs.map(i => (i > 0 ? r.bars[i].c / r.bars[i - 1].c - 1 : 0)), track: true },
-      { k: 'MA' + maN, v: idxs.map(i => r.ind.ma[i]), c: BRAND },
-      { k: 'MA' + ma2N, v: idxs.map(i => r.ind.ma2[i]), c: WARN },
-      { k: '偏离', v: idxs.map(i => r.ind.dev[i]), c: BRAND, zero: true },
-      { k: '排名', v: rankSeries(r, dates), c: BRAND, invert: true },
       { k: '量比', v: idxs.map(i => r.ind.vr[i]), c: BRAND },
-      { k: '份额', v: shareVals.map(x => (x == null ? null : x / 1e8)), c: BRAND },
-      { k: '成交额', v: amtVals.map(x => x / 1e8), c: BRAND }
+      { k: '主力净流入(亿)', v: flowVals.map(x => (x == null ? null : x / 1e8)), c: BRAND, zero: true }
     ];
   }
 
@@ -797,7 +806,7 @@
     ctx.clearRect(0, 0, W, H);
 
     const items = rowSparkItems(r);
-    const gap = 12;
+    const gap = 16;
     const cellW = (W - gap * (items.length - 1)) / items.length;
     const labelH = 11;
     const plotH = H - labelH - 2;
