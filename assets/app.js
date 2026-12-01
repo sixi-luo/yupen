@@ -659,7 +659,8 @@
     { key: 'dir', label: '均线方向', txt: true },
     { key: 'state', label: '信号', txt: true },
     { key: 'event', label: '最近信号', txt: true },
-    { key: 'belowMa2', label: '防线' }
+    { key: 'belowMa2', label: '防线' },
+    { key: 'spark', label: '近一月', txt: true }
   ];
 
   function renderBoard() {
@@ -670,6 +671,7 @@
       return c;
     });
     head.innerHTML = '<tr>' + cols.map(c => {
+      if (c.key === 'spark') return '<th class="txt spark-th">近一月</th>';
       const on = S.boardSort.key === c.key;
       const arrow = on ? (S.boardSort.dir === -1 ? ' ▼' : ' ▲') : '';
       const cl = c.txt ? 'txt' : '';
@@ -767,9 +769,7 @@
         <td class="txt">${stTag}</td>
         <td class="txt">${evHtml}</td>
         <td>${r.ma2 == null ? '<span class="tag gray">—</span>' : r.belowMa2 ? '<span class="tag warn">跌破</span>' : '<span class="tag gray">守住</span>'}</td>
-      </tr>
-      <tr class="spark-row${S.selected === r.key ? ' selected' : ''}" data-k="${r.key}">
-        <td colspan="15"><canvas class="row-spark" data-key="${r.key}"></canvas></td>
+        <td class="spark-cell"><canvas class="row-spark" data-key="${r.key}"></canvas></td>
       </tr>`;
     }).join('');
 
@@ -791,8 +791,8 @@
     return [
       { k: '收盘', v: idxs.map(i => r.bars[i].c), c: BRAND },
       { k: '量比', v: idxs.map(i => r.ind.vr[i]), c: BRAND },
-      { k: '份额(亿份)', v: shareVals.map(x => (x == null ? null : x / 1e8)), c: BRAND },
-      { k: '主力净流入(亿)', v: flowVals.map(x => (x == null ? null : x / 1e8)), c: BRAND, zero: true }
+      { k: '份额', v: shareVals.map(x => (x == null ? null : x / 1e8)), c: BRAND },
+      { k: '主力净流入', v: flowVals.map(x => (x == null ? null : x / 1e8)), c: BRAND, zero: true }
     ];
   }
 
