@@ -286,6 +286,7 @@
     try { return JSON.parse(localStorage.getItem(SHARE_HIST_KEY)) || {}; } catch (e) { return {}; }
   }
   function saveShareHist(h) {
+    S._shareHist = h; // 缓存，避免逐行绘制时重复解析 localStorage
     try { localStorage.setItem(SHARE_HIST_KEY, JSON.stringify(h)); } catch (e) {}
   }
 
@@ -778,7 +779,7 @@
   /* ---------------- 行内近一月缩略图 ---------------- */
   const ROW_SPARK_DAYS = 22;
 
-  /** 组装单行 3 个指标近一月序列：收盘、量比、主力净流入 */
+  /** 组装单行 4 个指标近一月序列：收盘、量比、份额、主力净流入 */
   function rowSparkItems(r) {
     const n = r.bars.length;
     const from = Math.max(0, n - ROW_SPARK_DAYS);
@@ -786,9 +787,11 @@
     for (let i = from; i < n; i++) idxs.push(i);
     const dates = idxs.map(i => r.bars[i].d);
     const flowVals = flowSeries(r, dates) || dates.map(() => null);
+    const shareVals = shareSeries(r.secid, dates);
     return [
       { k: '收盘', v: idxs.map(i => r.bars[i].c), c: BRAND },
       { k: '量比', v: idxs.map(i => r.ind.vr[i]), c: BRAND },
+      { k: '份额(亿份)', v: shareVals.map(x => (x == null ? null : x / 1e8)), c: BRAND },
       { k: '主力净流入(亿)', v: flowVals.map(x => (x == null ? null : x / 1e8)), c: BRAND, zero: true }
     ];
   }
@@ -1115,7 +1118,8 @@
   /* ---------------- 近一月走势小图 ---------------- */
   /** 历史份额绝对值（来自本地按日快照累计，非每日计算出的变动） */
   function shareSeries(secid, dates) {
-    const hist = loadShareHist()[secid] || [];
+    const all = S._shareHist || loadShareHist();
+    const hist = all[secid] || [];
     const m = {};
     hist.forEach(x => { m[x.d] = x.s; });
     return dates.map(d => (m[d] != null ? m[d] : null));
