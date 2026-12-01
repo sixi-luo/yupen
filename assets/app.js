@@ -102,7 +102,7 @@
   }
 
   /* ---------------- 数据层 ---------------- */
-  const CACHE_KEY = 'yp_cache_v4'; // v4: 日线改走腾讯源，成交额可能缺省
+  const CACHE_KEY = 'yp_cache_v5'; // v5: 远程快照优先于本地缓存，修复旧缓存覆盖最新交易日的问题
   const FUND_KEY = 'yp_fund_v1';   // 资金 / 份额快照缓存
   const SHARE_HIST_KEY = 'yp_share_hist_v1'; // 份额历史（跨天累计，用于计算每日变动）
   const FLOW_KEY = 'yp_flow_v1';   // 主力资金流日线历史（按需拉取，仅当前选中标的）
@@ -491,19 +491,6 @@
     }
 
     // 第一阶段：日线（缓存优先，缺失的并发拉取）
-    const barsMap = {};
-    const missList = [];
-    CFG.symbols.forEach(sym => {
-      if (cache && cache[sym.secid] && cache[sym.secid].length) {
-        barsMap[sym.secid] = {
-          bars: cache[sym.secid],
-          name: (cache.__names && cache.__names[sym.secid]) || sym.name
-        };
-      } else {
-        missList.push(sym);
-      }
-    });
-
     // 静态日线兜底：仓库内由 Actions 每日采集，与页面同源，不受行情接口跨域/IP 限制
     const remoteBars = await loadRemoteBars();
     const fillRemote = (sym) => {
@@ -514,22 +501,33 @@
       }
       return false;
     };
+    const fillCache = (sym) => {
+      if (cache && cache[sym.secid] && cache[sym.secid].length) {
+        barsMap[sym.secid] = {
+          bars: cache[sym.secid],
+          name: (cache.__names && cache.__names[sym.secid]) || sym.name
+        };
+        return true;
+      }
+      return false;
+    };
 
-    let realtimeList = missList;
-    if (!force) {
-      // 首屏优先使用预置日线，保证任何网络环境下都能出数
-      realtimeList = [];
-      missList.forEach(sym => { if (!fillRemote(sym)) realtimeList.push(sym); });
-    }
+    // 数据优先级：远程最新快照 > 本地缓存 > 实时接口
+    // 关键修复：远程数据必须覆盖本地缓存，否则 6 小时内的旧缓存会让页面一直停留在旧交易日
+    CFG.symbols.forEach(sym => {
+      if (!force && fillRemote(sym)) return; // 非强制刷新：远程最新快照优先
+      if (fillCache(sym)) return;            // 远程缺失时用本地缓存兜底
+      missList.push(sym);
+    });
 
-    if (realtimeList.length) {
-      // 并发 6 个，降低触发行情接口限流的概率；失败的标的回退到预置日线
-      await runPool(realtimeList, 6, async (sym) => {
+    if (missList.length) {
+      // 并发 6 个，降低触发行情接口限流的概率；失败的标的回退到预置日线/缓存
+      await runPool(missList, 6, async (sym) => {
         try {
           const { bars, name } = await fetchBars(sym, CFG.bars);
           barsMap[sym.secid] = { bars, name };
         } catch (e) {
-          if (!fillRemote(sym)) {
+          if (!fillRemote(sym) && !fillCache(sym)) {
             failed.push(sym.name);
             console.warn('[鱼盆] 抓取失败', sym.name, e.message);
           }

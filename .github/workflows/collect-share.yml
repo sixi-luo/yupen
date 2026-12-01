@@ -2,8 +2,9 @@ name: Collect ETF share history
 
 on:
   schedule:
-    # UTC 13:30 = 北京时间 21:30，周一至周五（收盘后份额数据已披露）
-    - cron: '30 13 * * 1-5'
+    # UTC 13:47 = 北京时间 21:47，周一至周五（收盘后份额数据已披露）
+    # 避开整点/半点高负载时段，降低 GitHub 定时任务被延迟或丢弃的概率
+    - cron: '47 13 * * 1-5'
   workflow_dispatch:
 
 permissions:
