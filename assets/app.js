@@ -746,8 +746,115 @@
         <td class="txt">${stTag}</td>
         <td class="txt">${evHtml}</td>
         <td>${r.ma2 == null ? '<span class="tag gray">—</span>' : r.belowMa2 ? '<span class="tag warn">跌破</span>' : '<span class="tag gray">守住</span>'}</td>
+      </tr>
+      <tr class="spark-row${S.selected === r.key ? ' selected' : ''}" data-k="${r.key}">
+        <td colspan="15"><canvas class="row-spark" data-key="${r.key}"></canvas></td>
       </tr>`;
     }).join('');
+
+    requestAnimationFrame(paintRowSparks);
+  }
+
+  /* ---------------- 行内近一月缩略图 ---------------- */
+  const ROW_SPARK_DAYS = 22;
+
+  /** 组装单行 9 个指标近一月序列（主力资金用成交额替代，避免逐行额外请求） */
+  function rowSparkItems(r) {
+    const n = r.bars.length;
+    const from = Math.max(0, n - ROW_SPARK_DAYS);
+    const idxs = [];
+    for (let i = from; i < n; i++) idxs.push(i);
+    const dates = idxs.map(i => r.bars[i].d);
+    const shareVals = shareSeries(r.secid, dates);
+    const maN = S.params.ma, ma2N = S.params.ma2;
+    const amtVals = idxs.map(i => {
+      const b = r.bars[i];
+      return b.amt > 0 ? b.amt : b.v * 100 * b.c;
+    });
+    return [
+      { k: '收盘', v: idxs.map(i => r.bars[i].c), c: BRAND },
+      { k: '涨跌', v: idxs.map(i => (i > 0 ? r.bars[i].c / r.bars[i - 1].c - 1 : 0)), track: true },
+      { k: 'MA' + maN, v: idxs.map(i => r.ind.ma[i]), c: BRAND },
+      { k: 'MA' + ma2N, v: idxs.map(i => r.ind.ma2[i]), c: WARN },
+      { k: '偏离', v: idxs.map(i => r.ind.dev[i]), c: BRAND, zero: true },
+      { k: '排名', v: rankSeries(r, dates), c: BRAND, invert: true },
+      { k: '量比', v: idxs.map(i => r.ind.vr[i]), c: BRAND },
+      { k: '份额', v: shareVals.map(x => (x == null ? null : x / 1e8)), c: BRAND },
+      { k: '成交额', v: amtVals.map(x => x / 1e8), c: BRAND }
+    ];
+  }
+
+  /** 在一张 canvas 上横向平铺 9 个迷你折线图 */
+  function drawRowSpark(cv, r) {
+    const rect = cv.getBoundingClientRect();
+    const W = Math.max(320, Math.round(rect.width || 900));
+    const H = 34;
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const items = rowSparkItems(r);
+    const gap = 12;
+    const cellW = (W - gap * (items.length - 1)) / items.length;
+    const labelH = 11;
+    const plotH = H - labelH - 2;
+    const family = getComputedStyle(document.body).fontFamily;
+
+    items.forEach((it, k) => {
+      const x0 = k * (cellW + gap);
+      ctx.fillStyle = TXT3;
+      ctx.font = '9px ' + family;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(it.k, x0 + 1, 0);
+
+      const pts = [];
+      it.v.forEach((v, i) => { if (v != null && isFinite(v)) pts.push({ i, v }); });
+      if (pts.length < 2) return;
+
+      let lo = Math.min.apply(null, pts.map(p => p.v));
+      let hi = Math.max.apply(null, pts.map(p => p.v));
+      if (lo === hi) { lo -= 1; hi += 1; }
+      const pad = (hi - lo) * 0.12;
+      lo -= pad; hi += pad;
+      const X = i => x0 + 1 + (it.v.length > 1 ? i / (it.v.length - 1) : 0) * (cellW - 2);
+      const Y = v => it.invert
+        ? labelH + 1 + (v - lo) / (hi - lo) * plotH
+        : labelH + 1 + plotH - (v - lo) / (hi - lo) * plotH;
+
+      if (it.zero && lo < 0 && hi > 0) {
+        const y0 = Y(0);
+        ctx.strokeStyle = LINE; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x0, y0 + .5); ctx.lineTo(x0 + cellW, y0 + .5); ctx.stroke();
+      }
+
+      const lastVal = pts[pts.length - 1].v;
+      ctx.strokeStyle = it.track ? (lastVal >= 0 ? UP : DOWN) : (it.c || BRAND);
+      ctx.lineWidth = 1;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      let started = false;
+      it.v.forEach((v, i) => {
+        if (v == null || !isFinite(v)) { started = false; return; }
+        const x = X(i), y = Y(v);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    });
+  }
+
+  /** 批量绘制当前可见行的缩略图 */
+  function paintRowSparks() {
+    const body = $('#boardBody');
+    if (!body) return;
+    body.querySelectorAll('canvas.row-spark').forEach(cv => {
+      const r = S.rows.find(x => x.key === cv.dataset.key);
+      if (!r) return;
+      try { drawRowSpark(cv, r); } catch (e) { /* 单行失败不影响其他行 */ }
+    });
   }
 
   /* ---------------- 图表 ---------------- */
