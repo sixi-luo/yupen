@@ -38,7 +38,9 @@ async function getJson(url, timeoutMs = 15000) {
 }
 
 async function fetchBars(code) {
-  const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},day,,,${LMT},qfq`;
+  // 美股指数不支持 qfq 参数，带上只会返回当日一根
+  const fq = code.startsWith('us') ? '' : 'qfq';
+  const url = `https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${code},day,,,${LMT},${fq}`;
   const j = await getJson(url);
   const d = j && j.data && j.data[code];
   const arr = d && (d.qfqday || d.day);
