@@ -799,8 +799,8 @@
   /** 在一张 canvas 上横向平铺 9 个迷你折线图 */
   function drawRowSpark(cv, r) {
     const rect = cv.getBoundingClientRect();
-    const W = Math.max(320, Math.round(rect.width || 900));
-    const H = 34;
+    const W = Math.max(200, Math.round(rect.width || 480));
+    const H = Math.max(10, Math.round(rect.height || 23));
     const dpr = window.devicePixelRatio || 1;
     cv.width = Math.round(W * dpr);
     cv.height = Math.round(H * dpr);
