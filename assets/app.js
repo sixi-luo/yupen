@@ -490,7 +490,9 @@
       await Promise.all(workers);
     }
 
-    // 第一阶段：日线（缓存优先，缺失的并发拉取）
+    // 第一阶段：日线。数据优先级：远程最新快照 > 本地缓存 > 实时接口
+    const barsMap = {};
+    const missList = [];
     // 静态日线兜底：仓库内由 Actions 每日采集，与页面同源，不受行情接口跨域/IP 限制
     const remoteBars = await loadRemoteBars();
     const fillRemote = (sym) => {
