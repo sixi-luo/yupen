@@ -188,8 +188,9 @@
   async function fetchTencentBars(sym, lmt, timeoutMs = 10000) {
     const code = toTencentCode(sym.secid);
     if (!code) throw new Error('腾讯源不支持该标的');
-    const fq = code.startsWith('us') ? '' : 'qfq'; // 美股指数带 qfq 只返回一根
-    const url = `${CFG.tencentApi}?param=${code},day,,,${lmt},${fq}&_=${Date.now()}`;
+    // 美股指数必须走 usfqkline，否则只返回当日一根
+    const api = code.startsWith('us') ? CFG.tencentApi.replace('/fqkline/', '/usfqkline/') : CFG.tencentApi;
+    const url = `${api}?param=${code},day,,,${lmt},qfq&_=${Date.now()}`;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
