@@ -633,7 +633,8 @@
     } else if (failed.length) {
       bar.className = 'badge warn';
       bar.textContent = `部分成功`;
-      txt.textContent = `${results.length} 个成功，${failed.length} 个失败：${failed.join('、')}`;
+      txt.textContent = `${results.length} 个成功，${failed.length} 个失败：${failed.join('、')}`
+        + (dataDate ? ` · 数据截至 ${dataDate}` : '');
     } else {
       bar.className = 'badge';
       bar.textContent = '数据就绪';
