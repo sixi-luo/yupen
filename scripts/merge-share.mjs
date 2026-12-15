@@ -32,7 +32,11 @@ function upsert(hist, secid, date, share) {
 const files = fs.existsSync(DATA_DIR)
   ? fs.readdirSync(DATA_DIR).filter(f => /^share-part-\d+\.json$/.test(f)).sort()
   : [];
-if (!files.length) throw new Error('未找到任何分片文件 share-part-*.json');
+if (!files.length) {
+  // 该时点可能因“份额尚未披露”而整体跳过采集，保持现有历史不变
+  console.log('无份额分片文件，保持现有份额历史不变');
+  process.exit(0);
+}
 
 const hist = readHistory();
 const votes = {};

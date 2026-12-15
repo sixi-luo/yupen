@@ -8,8 +8,8 @@ on:
     - cron: '47 13 * * 1-5'
     # UTC 08:10 = 北京时间 16:10，收盘后兜底（主任务被延迟/丢弃时补齐当日日线）
     - cron: '10 8 * * 1-5'
-    # UTC 00:30 = 北京时间 08:30，次日盘前补采（前一天所有时点都失败时兜底）
-    - cron: '30 0 * * 2-6'
+    # UTC 21:15 = 北京时间次日 05:15，盘前补采（前一晚所有时点都失败时兜底）
+    - cron: '15 21 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -34,6 +34,8 @@ jobs:
           node-version: '20'
 
       - name: 采集分片 ${{ matrix.shard }}
+        # 16:10 时点份额通常尚未披露，跳过份额采集，只补日线与资金流
+        if: github.event.schedule != '10 8 * * 1-5'
         run: node scripts/collect-share.mjs --shard=${{ matrix.shard }} --shards=4
 
       - name: 采集日线分片 ${{ matrix.shard }}

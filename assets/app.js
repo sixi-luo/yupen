@@ -341,16 +341,29 @@
   }
 
   /**
-   * 从份额历史中取最新份额与「较上一记录」的变动。
-   * 份额一律来自 share-history.json / 本地历史，不使用行情接口的实时份额字段。
-   * 无历史记录时返回 null（页面显示 "-"）。
+   * 从份额历史中取份额与「上一交易日」的变动。
+   * 份额为每日快照，缺口无法回补，因此严格按日线交易日对齐：
+   * 只有「数据截止日」和「前一交易日」都有记录时才计算日变动，否则显示 "-"。
    */
-  function applyShareChange(secid, hist) {
+  function applyShareChange(secid, hist, bars) {
     const arr = hist[secid] || [];
-    if (!arr.length) return { share: null, chg: null };
-    const last = arr[arr.length - 1];
-    const prev = arr.length > 1 ? arr[arr.length - 2].s : null;
-    return { share: last.s, chg: prev == null ? null : last.s - prev };
+    if (!arr.length || !bars || !bars.length) return { share: null, chg: null, shareDate: null, prevDate: null };
+    const map = {};
+    arr.forEach(x => { if (x && x.d) map[x.d] = x.s; });
+    const lastDate = bars[bars.length - 1].d;
+    const prevDate = bars.length > 1 ? bars[bars.length - 2].d : null;
+    // 最新份额：优先取数据截止日，缺失时回退到截止日之前最近的一条（仅展示，不参与日变动）
+    let share = map[lastDate] != null ? map[lastDate] : null;
+    let shareDate = share != null ? lastDate : null;
+    if (share == null) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        if (arr[i].d <= lastDate) { share = arr[i].s; shareDate = arr[i].d; break; }
+      }
+    }
+    const chg = (shareDate === lastDate && prevDate && map[prevDate] != null)
+      ? share - map[prevDate]
+      : null;
+    return { share, chg, shareDate, prevDate };
   }
 
   /* ---------- 主力资金流历史（仅当前选中标的按需拉取） ---------- */
@@ -431,8 +444,11 @@
       // 资金 / 份额：无数据时为 null，页面统一显示 "-"
       share: f.share != null ? f.share : null,
       shareChg: f.shareChg != null ? f.shareChg : null,
+      shareDate: f.shareDate != null ? f.shareDate : null,
+      sharePrevDate: f.sharePrevDate != null ? f.sharePrevDate : null,
       mainNet: f.mainNet != null ? f.mainNet : null,
-      mainPct: f.mainPct != null ? f.mainPct : null
+      mainPct: f.mainPct != null ? f.mainPct : null,
+      mainNetDate: null
     };
   }
 
@@ -559,9 +575,11 @@
       const bm = barsMap[sym.secid];
       if (!bm) return;
       const f = fundMap[sym.secid] || {};
-      const r = applyShareChange(sym.secid, shareHist);
+      const r = applyShareChange(sym.secid, shareHist, bm.bars);
       f.share = r.share;
       f.shareChg = r.chg;
+      f.shareDate = r.shareDate;
+      f.sharePrevDate = r.prevDate;
       fundMap[sym.secid] = f;
     });
     saveShareHist(shareHist);
@@ -577,11 +595,24 @@
     results.sort((a, b) => order[a.secid] - order[b.secid]);
 
     // 主力资金历史：优先使用仓库内 Actions 预取的数据，供行缩略图与详情共用
+    // 表格「主力净流入」也改用与数据截止日同一天的历史值，实时快照仅作无历史时的兜底，
+    // 避免出现“日涨跌是 12-11、主力净流入却是今天盘中值”的日期错配。
     const remoteFlow = await loadRemoteFlow();
     if (remoteFlow) {
       results.forEach(r => {
         const f = remoteFlow[r.secid];
-        if (f && f.length) r.flow = f;
+        if (!f || !f.length) return;
+        r.flow = f;
+        const hit = r.lastDate ? f.find(x => x.d === r.lastDate) : null;
+        if (hit) {
+          r.mainNet = hit.v;
+          r.mainPct = null;
+          r.mainNetDate = hit.d;
+        } else {
+          r.mainNet = null;
+          r.mainPct = null;
+          r.mainNetDate = null;
+        }
       });
     }
 
@@ -760,15 +791,19 @@
         ? '<span class="muted">-</span>'
         : `<span class="${cls(r.shareChg)}">${nf(r.shareChg / 1e8, 2)}</span>`;
       const shareChgTitle = r.shareChg == null
-        ? ' title="暂无上一记录日的份额数据，需至少两个交易日累计后显示"'
-        : ` title="最新份额 ${nf(r.share / 1e8, 2)} 亿份 · 较上次记录 ${nf(r.shareChg / 1e8, 2)} 亿份"`;
+        ? (r.share == null
+          ? ' title="暂无份额数据"'
+          : ` title="最新份额 ${nf(r.share / 1e8, 2)} 亿份（${r.shareDate || '—'}）· 缺少 ${r.sharePrevDate || '上一交易日'} 的记录，暂不计算日变动"`)
+        : ` title="最新份额 ${nf(r.share / 1e8, 2)} 亿份（${r.shareDate}）· 较上一交易日 ${nf(r.shareChg / 1e8, 2)} 亿份"`;
       // 主力净流入：无数据（如境外指数）显示 "-"
       const mainCell = r.mainNet == null
         ? '<span class="muted">-</span>'
         : `<span class="${cls(r.mainNet)}">${nf(r.mainNet / 1e8, 2)}</span>`;
       const mainTitle = r.mainNet == null
         ? ' title="该标的暂无主力资金数据"'
-        : ` title="主力净流入 ${nf(r.mainNet / 1e8, 2)} 亿元${r.mainPct == null ? '' : ' · 净占比 ' + nf(r.mainPct, 2) + '%'}"`;
+        : (r.mainNetDate
+          ? ` title="主力净流入 ${nf(r.mainNet / 1e8, 2)} 亿元（${r.mainNetDate}，与日线截止日一致）"`
+          : ` title="主力净流入 ${nf(r.mainNet / 1e8, 2)} 亿元（实时快照，非收盘值）${r.mainPct == null ? '' : ' · 净占比 ' + nf(r.mainPct, 2) + '%'}"`);
       return `<tr data-k="${r.key}" class="${S.selected === r.key ? 'selected' : ''}">
         <td class="txt"><b>${r.name}</b></td>
         <td class="num">${nf(r.close, r.close < 20 ? 3 : 2)}</td>

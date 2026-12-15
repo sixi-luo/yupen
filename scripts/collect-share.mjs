@@ -31,6 +31,12 @@ function loadSymbols() {
   return cfg.symbols.filter(s => s.secid && !s.secid.startsWith('100.'));
 }
 
+/** 当前北京时间（不受运行机器时区影响） */
+function bjClock() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  return { date: d.toISOString().slice(0, 10), hour: d.getUTCHours() + d.getUTCMinutes() / 60 };
+}
+
 async function getJson(url, timeoutMs = 20000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -145,6 +151,13 @@ async function main() {
     try { date = await getTradeDate(); } catch (e) { console.error('[warn] ' + e.message); }
   }
   if (!date) throw new Error('无法确定最新交易日');
+  // 份额是收盘后披露的日频快照：北京时间 21:30 前，当天的份额通常还没更新。
+  // 此时若把快照记到“今天”，会把昨天的份额当成今天的值，产生假的“零变动”。
+  const bj = bjClock();
+  if (date === bj.date && bj.hour < 21.5) {
+    console.log(`当前北京时间 ${bj.date} ${bj.hour.toFixed(2)} 时，当日份额尚未披露，跳过本次采集`);
+    return;
+  }
   console.log(`最新交易日：${date}`);
 
   const hist = readHistory();
