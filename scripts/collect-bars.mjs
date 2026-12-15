@@ -13,6 +13,12 @@ const LMT = 150; // 约 7 个月，足够 MA40 / 偏离率 / 近一月走势
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const INDEX_MAP = { '100.NDX': 'usIXIC', '100.NDX100': 'usNDX', '100.SPX': 'usINX' };
 
+/** 当前北京时间（不受运行机器时区影响） */
+function bjClock() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  return { date: d.toISOString().slice(0, 10), hour: d.getUTCHours() + d.getUTCMinutes() / 60 };
+}
+
 function loadSymbols() {
   const code = fs.readFileSync(CONFIG_FILE, 'utf8');
   const win = {};
@@ -45,7 +51,10 @@ async function fetchBars(code) {
   const d = j && j.data && j.data[code];
   const arr = d && (d.qfqday || d.day);
   if (!arr || !arr.length) return null;
-  return arr.map(a => [a[0], +a[1], +a[2], +a[3], +a[4], +a[5] || 0]).filter(b => b[2] > 0);
+  const clock = bjClock();
+  // 北京时间 15:00 前，当日 K 线尚未收盘，剔除之，避免把盘中价当作当日收盘写入快照
+  return arr.map(a => [a[0], +a[1], +a[2], +a[3], +a[4], +a[5] || 0])
+    .filter(b => b[2] > 0 && !(clock.hour < 15 && b[0] === clock.date));
 }
 
 function parseShard() {

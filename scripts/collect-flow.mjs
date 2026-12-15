@@ -12,6 +12,12 @@ const CONFIG_FILE = path.join(ROOT, 'assets/config.js');
 const LMT = 30;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 
+/** 当前北京时间（不受运行机器时区影响） */
+function bjClock() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  return { date: d.toISOString().slice(0, 10), hour: d.getUTCHours() + d.getUTCMinutes() / 60 };
+}
+
 function loadSymbols() {
   const code = fs.readFileSync(CONFIG_FILE, 'utf8');
   const win = {};
@@ -36,10 +42,13 @@ async function fetchFlow(secid) {
   const j = await getJson(url);
   const k = j && j.data && j.data.klines;
   if (!k || !k.length) return null;
+  const clock = bjClock();
   const out = k.map(s => {
     const a = s.split(',');
     return [a[0], +a[1]];
-  }).filter(x => x[0] && isFinite(x[1]));
+  }).filter(x => x[0] && isFinite(x[1])
+    // 北京时间 15:00 前当日资金流尚未定稿，剔除当日盘中值
+    && !(clock.hour < 15 && x[0] === clock.date));
   return out.length ? out : null;
 }
 

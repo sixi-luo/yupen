@@ -599,7 +599,7 @@
 
     $('#refreshBtn').disabled = false; $('#applyBtn').disabled = false;
 
-    // 真实样本区间 & 是否含当日未收盘数据
+    // 真实样本区间
     let minD = '', maxD = '';
     results.forEach(r => {
       if (!r.bars.length) return;
@@ -607,9 +607,24 @@
       if (!minD || f < minD) minD = f;
       if (!maxD || l > maxD) maxD = l;
     });
-    const nd = new Date();
-    const todayStr = nd.getFullYear() + '-' + String(nd.getMonth() + 1).padStart(2, '0') + '-' + String(nd.getDate()).padStart(2, '0');
-    const intraday = results.some(r => r.lastDate === todayStr);
+    // 数据截止日取“多数标的的最后一个交易日”，而不是简单取最大值：
+    // 日经/韩国KOSPI、美股等交易时区不同，个别标的可能已含“今天”的行情，
+    // 直接取最大值会让看板显示成本机当前日期，与主体标的的真实日涨跌日期不一致。
+    const dateVotes = {};
+    results.forEach(r => {
+      if (r.lastDate) dateVotes[r.lastDate] = (dateVotes[r.lastDate] || 0) + 1;
+    });
+    let dataDate = '', bestVote = 0;
+    Object.keys(dateVotes).forEach(d => {
+      if (dateVotes[d] > bestVote || (dateVotes[d] === bestVote && d > dataDate)) {
+        bestVote = dateVotes[d]; dataDate = d;
+      }
+    });
+    // 北京时间（与浏览器所在时区无关），用于判断当日行情是否已收盘
+    const bjNow = new Date(Date.now() + 8 * 3600 * 1000);
+    const todayStr = bjNow.toISOString().slice(0, 10);
+    const bjMinutes = bjNow.getUTCHours() * 60 + bjNow.getUTCMinutes();
+    const intraday = dataDate === todayStr && bjMinutes < 15 * 60 + 5;
 
     if (!results.length) {
       bar.className = 'badge err';
@@ -622,12 +637,12 @@
     } else {
       bar.className = 'badge';
       bar.textContent = '数据就绪';
-      txt.textContent = `共 ${results.length} 个标的 · 数据截至 ${maxD}`
+      txt.textContent = `共 ${results.length} 个标的 · 数据截至 ${dataDate || maxD}`
         + (intraday ? ' · 含当日未收盘数据（量比/偏离率为盘中暂算值）' : '');
     }
 
-    $('#footNote').textContent = maxD
-      ? `样本区间：${minD} ~ ${maxD}（日线，前复权，来源：东方财富公开行情接口）`
+    $('#footNote').textContent = dataDate
+      ? `样本区间：${minD} ~ ${dataDate}（日线，前复权，来源：东方财富公开行情接口）`
       : '';
 
     renderGroupbar();
